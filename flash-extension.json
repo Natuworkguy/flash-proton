@@ -1,0 +1,23 @@
+{
+  "name": "proton",
+  "description": "Proton Mail as an email account in Flash, on any plan, free included",
+  "version": "0.1.1",
+  "icon": "icon.svg",
+  "mail": [
+    {
+      "name": "proton",
+      "label": "Proton Mail",
+      "domains": ["proton.me", "protonmail.com", "protonmail.ch", "pm.me"],
+      "run": ["python", "./provider.py"],
+      "timeout": 120
+    }
+  ],
+  "settings": [
+    {
+      "id": "app_version",
+      "label": "App version",
+      "default": "Other",
+      "help": "How Flash names itself to Proton when it signs in. Leave it as Other unless Proton turns that away."
+    }
+  ]
+}
