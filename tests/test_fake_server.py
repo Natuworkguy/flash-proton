@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -87,9 +88,10 @@ def flash(home: Path, proxy: Proxy, code: str):
     return json.loads(done.stdout.strip().splitlines()[-1])
 
 
-def control(fake, user: str, label: str = "0") -> dict:
+def control(fake, user: str, label: str = "0", subject: str = "") -> dict:
+    query = urllib.parse.urlencode({"user": user, "label": label, "subject": subject})
     with urllib.request.urlopen(
-            f"{fake['control']}/latest?user={user}&label={label}",
+            f"{fake['control']}/latest?{query}",
             timeout=30) as answer:
         return json.loads(answer.read())
 
@@ -166,6 +168,27 @@ print(json.dumps(mail.send(mail.compose(
     assert sent["subject"] == "Outside" and sent["to"] == [
         "someone@example.com"] and sent["cc"] == [friend]
     assert control(fake, "friend")["body"].strip() == "Plain email."
+
+    # Blind recipients are in Proton's native BCC list and receive their
+    # own encrypted copy; no recipient, including a blind recipient, sees
+    # the blind addresses in the message metadata or decrypted text.
+    blind = "blind@" + fake["domain"]
+    otherblind = "otherblind@" + fake["domain"]
+    subject = "Check blind recipients"
+    sent_to = flash(home, proxy, f"""
+message = mail.compose({friend!r}, {subject!r}, "Private recipients.", cc="someone@example.com")
+message["Bcc"] = {blind!r} + ", " + {otherblind!r}
+print(json.dumps(mail.send(message)))
+""")
+    assert blind in sent_to and otherblind in sent_to
+    sent = control(fake, "nathan", "7", subject)
+    assert sent["bcc"] == [blind, otherblind]
+    for recipient in ("friend", "blind", "otherblind"):
+        received = control(fake, recipient, subject=subject)
+        assert received["to"] == [friend]
+        assert received["cc"] == ["someone@example.com"]
+        assert not received["bcc"]
+        assert received["body"].strip() == "Private recipients."
 
     # A reply goes to the sender, as a reply.
     flash(home, proxy, f"""

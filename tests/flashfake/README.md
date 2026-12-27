@@ -2,7 +2,7 @@
 
 `main.go` runs the test server from Proton's own
 [go-proton-api](https://github.com/ProtonMail/go-proton-api) (MIT
-licensed), with two users and three messages, so the extension can be
+licensed), with four users and three messages, so the extension can be
 tested end to end without a real account.
 
 Build it inside a checkout of go-proton-api (tested at commit

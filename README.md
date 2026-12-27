@@ -57,7 +57,7 @@ yet: only the four above are.
 | Unread | Only unread messages. Reading never marks anything read. |
 | Search | Proton's own search of the subject and people, and the text of recent messages. |
 | Read | One message whole, text or HTML as text, with its attachments' names. |
-| Send | New messages and replies, threaded. To Proton addresses: end-to-end encrypted to their keys and signed. To anyone else: ordinary email, as Proton's web app sends it without a password. |
+| Send | New messages and replies, threaded, supporting To, Cc and private Bcc recipients. To Proton addresses: end-to-end encrypted to their keys and signed. To anyone else: ordinary email, as Proton's web app sends it without a password. |
 | Trash | Moves a message to the trash, where it can be got back. |
 | New mail | Tells Flash when mail comes in, for email events. |
 

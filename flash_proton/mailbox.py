@@ -17,7 +17,7 @@ import email.policy
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
-from email.utils import formataddr, getaddresses, parseaddr
+from email.utils import formataddr, parseaddr
 from html.parser import HTMLParser
 from typing import Optional
 
@@ -396,10 +396,24 @@ def trash(account: Account, uid: str) -> str:
 # --- Sending -------------------------------------------------------------
 
 
-def _address_list(text: str) -> list[dict]:
-    return [{"Name": name, "Address": address}
-            for name, address in getaddresses([str(text or "")])
-            if "@" in address]
+def _address_list(message: email.message.Message, field: str) -> list[dict]:
+    """Read structured RFC recipient headers without silently dropping an
+    invalid recipient. Empty groups (such as undisclosed-recipients:;)
+    are valid, including for blind-only mail."""
+    recipients = []
+    seen = set()
+    for header in message.get_all(field, []):
+        if header.defects:
+            raise MailError(f"The {field} field has an invalid email address.")
+        for address in header.addresses:
+            if not address.username or not address.domain:
+                raise MailError(f"The {field} field has an invalid email address.")
+            key = address.addr_spec.casefold()
+            if key not in seen:
+                recipients.append({"Name": address.display_name,
+                                   "Address": address.addr_spec})
+                seen.add(key)
+    return recipients
 
 
 def _parent(account: Account, in_reply_to: str) -> str:
@@ -448,9 +462,14 @@ def send(account: Account, raw: str) -> str:
     me: Address = account.keys.address(sender_address) or account.me
     if not me.send:
         raise MailError(f"Proton does not let {me.email} send mail.")
-    to = _address_list(str(message.get("To") or ""))
-    cc = _address_list(str(message.get("Cc") or ""))
-    everyone = to + cc
+    to = _address_list(message, "To")
+    cc = _address_list(message, "Cc")
+    bcc = _address_list(message, "Bcc")
+    visible = {person["Address"].casefold() for person in to + cc}
+    if any(person["Address"].casefold() in visible for person in bcc):
+        raise MailError("A Bcc recipient is also in To or Cc. Remove the "
+                        "visible address to keep that recipient private.")
+    everyone = to + cc + bcc
     if not everyone:
         raise MailError("The email has nobody to go to.")
     try:
@@ -466,7 +485,9 @@ def send(account: Account, raw: str) -> str:
         "Message": {
             "Subject": subject,
             "Sender": {"Name": me.name, "Address": me.email},
-            "ToList": to, "CCList": cc, "BCCList": [],
+            # Keep blind recipients in Proton's native envelope metadata,
+            # never in visible recipient fields or the encrypted message body.
+            "ToList": to, "CCList": cc, "BCCList": bcc,
             "Body": draft_body, "MIMEType": "text/plain", "Unread": 0,
         },
         "AttachmentKeyPackets": [],
@@ -511,12 +532,20 @@ def send(account: Account, raw: str) -> str:
         package["BodyKey"] = {"Key": base64.b64encode(session).decode(),
                               "Algorithm": "aes256"}
     try:
-        account.client.post(f"/mail/v4/messages/{draft_id}",
-                            {"Packages": [package]})
+        response = account.client.post(f"/mail/v4/messages/{draft_id}",
+                                       {"Packages": [package]})
     except api.APIError as exc:
-        # The draft stays in Drafts, where the user can send it.
-        raise MailError(f"Proton would not send the email: {exc}. It is "
-                        "in your Drafts.") from None
+        # An interrupted connection might have lost the acknowledgment.
+        raise MailError(f"Proton would not confirm sending the email: {exc}. "
+                        "Check Sent and Drafts before trying again.") from None
+    # Proton's SendDraft response contains Sent, with the message's ID.
+    # A successful HTTP status alone is not proof of sending: do not invite
+    # another send when delivery could have happened but wasn't confirmed.
+    sent = response.get("Sent") if isinstance(response, dict) else None
+    if not isinstance(sent, dict) or str(sent.get("ID") or "") != draft_id:
+        raise MailError("Proton did not confirm this email was sent. Check "
+                        "Sent and Drafts before trying again.")
     return ", ".join(part for part in (str(message.get("To") or ""),
-                                       str(message.get("Cc") or ""))
+                                       str(message.get("Cc") or ""),
+                                       str(message.get("Bcc") or ""))
                      if part)

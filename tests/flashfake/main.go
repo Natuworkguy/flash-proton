@@ -3,7 +3,7 @@
 //
 // It prints one JSON line, {"api": ..., "control": ..., "domain": ...},
 // and serves until stdin closes. The control address answers
-// /latest?user=NAME&label=ID with that user's newest message there,
+// /latest?user=NAME&label=ID&subject=OPTIONAL with that user's newest matching message there,
 // decrypted with Proton's own library, to check what was sent.
 package main
 
@@ -27,6 +27,8 @@ import (
 var users = map[string]string{
 	"nathan": "correct horse battery",
 	"friend": "friend password",
+	"blind": "blind password",
+	"otherblind": "otherblind password",
 }
 
 func main() {
@@ -37,7 +39,7 @@ func main() {
 	m := proton.New(proton.WithHostURL(url), proton.WithTransport(proton.InsecureTransport()))
 	defer m.Close()
 
-	for _, name := range []string{"nathan", "friend"} {
+	for _, name := range []string{"nathan", "friend", "blind", "otherblind"} {
 		if _, _, err := s.CreateUser(name, []byte(users[name])); err != nil {
 			panic(err)
 		}
@@ -128,6 +130,19 @@ func main() {
 			http.Error(w, fmt.Sprint("no messages: ", err), 404)
 			return
 		}
+		if subject := r.URL.Query().Get("subject"); subject != "" {
+			filtered := metas[:0]
+			for _, meta := range metas {
+				if meta.Subject == subject {
+					filtered = append(filtered, meta)
+				}
+			}
+			metas = filtered
+			if len(metas) == 0 {
+				http.Error(w, "no matching messages", 404)
+				return
+			}
+		}
 		newest := metas[0]
 		for _, meta := range metas {
 			if meta.Time > newest.Time {
@@ -143,16 +158,19 @@ func main() {
 		if err != nil {
 			body = []byte("DECRYPT FAILED: " + err.Error())
 		}
-		var to, cc []string
+		var to, cc, bcc []string
 		for _, a := range msg.ToList {
 			to = append(to, a.Address)
 		}
 		for _, a := range msg.CCList {
 			cc = append(cc, a.Address)
 		}
+		for _, a := range msg.BCCList {
+			bcc = append(bcc, a.Address)
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"subject": msg.Subject, "body": string(body), "mime": msg.MIMEType,
-			"sender": msg.Sender.Address, "to": to, "cc": cc, "id": msg.ID,
+			"sender": msg.Sender.Address, "to": to, "cc": cc, "bcc": bcc, "id": msg.ID,
 			"labels": msg.LabelIDs, "count": len(metas), "external_id": msg.ExternalID,
 		})
 	})

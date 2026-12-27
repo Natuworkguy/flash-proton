@@ -1,7 +1,7 @@
 {
   "name": "proton",
   "description": "Proton Mail as an email account in Flash, on any plan, free included",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "icon": "icon.svg",
   "mail": [
     {
@@ -9,7 +9,8 @@
       "label": "Proton Mail",
       "domains": ["proton.me", "protonmail.com", "protonmail.ch", "pm.me"],
       "run": ["python", "./provider.py"],
-      "timeout": 120
+      "timeout": 120,
+      "bcc": true
     }
   ],
   "settings": [
